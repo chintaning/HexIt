@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-public enum ColorCopyFormat: String, CaseIterable, Sendable {
+public enum ColorCopyFormat: String, CaseIterable, Codable, Sendable {
     case hex = "Hex"
     case rgb = "RGB"
     case hsl = "HSL"
@@ -127,35 +127,42 @@ public enum ColorConverter {
         return luminance > 0.65
     }
 
-    public static func displayHex(_ hex: String, includeHashPrefix: Bool) -> String {
+    public static func displayHex(
+        _ hex: String,
+        includeHashPrefix: Bool,
+        uppercase: Bool = true
+    ) -> String {
         let normalized = normalizeHex(hex) ?? hex.uppercased()
+        let cased = uppercase ? normalized.uppercased() : normalized.lowercased()
         if includeHashPrefix {
-            return normalized
+            return cased
         }
-        return normalized.hasPrefix("#") ? String(normalized.dropFirst()) : normalized
+        return cased.hasPrefix("#") ? String(cased.dropFirst()) : cased
     }
 
     public static func formatted(
         _ hex: String,
         label: String? = nil,
         format: ColorCopyFormat,
-        includeHashPrefix: Bool
+        includeHashPrefix: Bool,
+        uppercase: Bool = true
     ) -> String {
         let normalized = normalizeHex(hex) ?? hex.uppercased()
+        let casedNormalized = uppercase ? normalized.uppercased() : normalized.lowercased()
         switch format {
         case .hex:
-            return displayHex(normalized, includeHashPrefix: includeHashPrefix)
+            return displayHex(normalized, includeHashPrefix: includeHashPrefix, uppercase: uppercase)
 
         case .rgb:
-            guard let (r, g, b) = rgbComponents(fromHex: normalized) else { return normalized }
+            guard let (r, g, b) = rgbComponents(fromHex: normalized) else { return casedNormalized }
             return "rgb(\(r), \(g), \(b))"
 
         case .hsl:
-            guard let (h, s, l) = hslComponents(fromHex: normalized) else { return normalized }
+            guard let (h, s, l) = hslComponents(fromHex: normalized) else { return casedNormalized }
             return "hsl(\(h), \(s)%, \(l)%)"
 
         case .swiftUI:
-            guard let (r, g, b) = rgbComponents(fromHex: normalized) else { return normalized }
+            guard let (r, g, b) = rgbComponents(fromHex: normalized) else { return casedNormalized }
             return String(
                 format: "Color(red: %.3f, green: %.3f, blue: %.3f)",
                 Double(r) / 255.0,
@@ -165,42 +172,84 @@ public enum ColorConverter {
 
         case .css:
             let slug = cssSlug(from: label) ?? "color"
-            return "--\(slug): \(normalized);"
+            return "--\(slug): \(casedNormalized);"
+        }
+    }
+
+    public static func formattedFont(_ font: BrandFont, format: FontCopyFormat) -> String {
+        switch format {
+        case .name:
+            return font.familyName
+        case .css:
+            let fallback = cssFontFallback(for: font.familyName)
+            return "font-family: '\(font.familyName)', \(fallback);"
+        case .swiftUI:
+            return "Font.custom(\"\(font.familyName)\", size: 16)"
         }
     }
 
     public static func exportBrand(
         _ brand: BrandPalette,
         format: BrandExportFormat,
-        includeHashPrefix: Bool
+        includeHashPrefix: Bool,
+        uppercase: Bool = true
     ) -> String {
         let brandSlug = cssSlug(from: brand.name) ?? "brand"
         switch format {
         case .css:
-            let lines = brand.colors.enumerated().map { index, swatch in
+            var lines = brand.colors.enumerated().map { index, swatch in
                 let token = cssSlug(from: swatch.label) ?? "\(brandSlug)-\(index + 1)"
-                return "  --\(token): \(swatch.hex);"
+                let hexValue = displayHex(swatch.hex, includeHashPrefix: true, uppercase: uppercase)
+                return "  --\(token): \(hexValue);"
+            }
+            lines += brand.fonts.enumerated().map { index, font in
+                let token = cssSlug(from: font.role).map { "font-\($0)" } ?? "font-\(index + 1)"
+                let fallback = cssFontFallback(for: font.familyName)
+                return "  --\(token): '\(font.familyName)', \(fallback);"
             }
             return ":root {\n\(lines.joined(separator: "\n"))\n}"
 
         case .swiftUI:
             let typeName = swiftIdentifier(from: brand.name, capitalizeFirst: true) ?? "BrandColors"
-            let lines = brand.colors.enumerated().map { index, swatch in
+            var lines = brand.colors.enumerated().map { index, swatch in
                 let prop = swiftIdentifier(from: swatch.label, capitalizeFirst: false) ?? "color\(index + 1)"
                 let expr = formatted(swatch.hex, format: .swiftUI, includeHashPrefix: true)
                 return "    static let \(prop) = \(expr)"
             }
+            lines += brand.fonts.enumerated().map { index, font in
+                let prop = swiftIdentifier(from: font.role, capitalizeFirst: false)
+                    .map { "\($0)Font" } ?? "font\(index + 1)"
+                return "    static func \(prop)(size: CGFloat = 16) -> Font { .custom(\"\(font.familyName)\", size: size) }"
+            }
             return "enum \(typeName) {\n\(lines.joined(separator: "\n"))\n}"
 
         case .hexList:
-            return brand.colors.map { swatch in
-                let hexValue = displayHex(swatch.hex, includeHashPrefix: includeHashPrefix)
+            var lines = brand.colors.map { swatch in
+                let hexValue = displayHex(swatch.hex, includeHashPrefix: includeHashPrefix, uppercase: uppercase)
                 if let label = swatch.label, !label.isEmpty {
                     return "\(label): \(hexValue)"
                 }
                 return hexValue
-            }.joined(separator: "\n")
+            }
+            lines += brand.fonts.map { font in
+                if let role = font.role, !role.isEmpty {
+                    return "\(role): \(font.familyName)"
+                }
+                return font.familyName
+            }
+            return lines.joined(separator: "\n")
         }
+    }
+
+    private static func cssFontFallback(for familyName: String) -> String {
+        let lower = familyName.lowercased()
+        if lower.contains("mono") || lower.contains("code") || lower.contains("courier") {
+            return "monospace"
+        }
+        if lower.contains("serif") && !lower.contains("sans") {
+            return "serif"
+        }
+        return "sans-serif"
     }
 
     private static func cssSlug(from text: String?) -> String? {

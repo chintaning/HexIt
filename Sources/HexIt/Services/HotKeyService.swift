@@ -3,76 +3,94 @@ import Foundation
 import HexItCore
 import Observation
 
+enum HotKeyAction: UInt32, CaseIterable, Hashable {
+    case eyedropper = 1
+    case toggleTray = 2
+}
+
 @MainActor
 @Observable
 final class HotKeyService {
-    private var hotKeyRef: EventHotKeyRef?
+    private var hotKeyRefs: [HotKeyAction: EventHotKeyRef] = [:]
     private var eventHandlerRef: EventHandlerRef?
     private var isSuspended = false
-    private var currentCombo: HotKeyCombo = .defaultEyedropper
-    private var currentEnabled: Bool = true
 
-    private let hotKeyID = EventHotKeyID(signature: 0x48584954, id: 1) // 'HXIT'
-    var onTrigger: (() -> Void)?
-    private(set) var registrationError: String?
+    private var desiredConfigs: [HotKeyAction: (combo: HotKeyCombo, enabled: Bool)] = [
+        .eyedropper: (.defaultEyedropper, true),
+        .toggleTray: (.defaultTrayToggle, true)
+    ]
+
+    private let signature: OSType = 0x48584954 // 'HXIT'
+    var onTrigger: ((HotKeyAction) -> Void)?
+    private(set) var registrationErrors: [HotKeyAction: String] = [:]
 
     init() {
         installEventHandlerIfNeeded()
     }
 
-    func update(combo: HotKeyCombo, enabled: Bool) {
-        currentCombo = combo
-        currentEnabled = enabled
-        applyRegistration()
+    func update(
+        eyedropperCombo: HotKeyCombo,
+        eyedropperEnabled: Bool,
+        trayCombo: HotKeyCombo,
+        trayEnabled: Bool
+    ) {
+        desiredConfigs[.eyedropper] = (eyedropperCombo, eyedropperEnabled)
+        desiredConfigs[.toggleTray] = (trayCombo, trayEnabled)
+        applyRegistrations()
     }
 
     func suspendForRecording() {
         isSuspended = true
-        unregisterCurrentHotKey()
+        unregisterAll()
     }
 
     func resumeAfterRecording() {
         isSuspended = false
-        applyRegistration()
+        applyRegistrations()
     }
 
     func tearDown() {
-        unregisterCurrentHotKey()
+        unregisterAll()
         if let handler = eventHandlerRef {
             RemoveEventHandler(handler)
             eventHandlerRef = nil
         }
     }
 
-    private func applyRegistration() {
-        unregisterCurrentHotKey()
-        registrationError = nil
+    private func applyRegistrations() {
+        unregisterAll()
+        registrationErrors.removeAll()
 
-        guard currentEnabled, !isSuspended else { return }
+        guard !isSuspended else { return }
 
-        var ref: EventHotKeyRef?
-        let carbonModifiers = Self.carbonModifierFlags(from: currentCombo.modifiers)
-        let status = RegisterEventHotKey(
-            currentCombo.keyCode,
-            carbonModifiers,
-            hotKeyID,
-            GetApplicationEventTarget(),
-            0,
-            &ref
-        )
+        for action in HotKeyAction.allCases {
+            guard let config = desiredConfigs[action], config.enabled else { continue }
 
-        if status == noErr, let ref {
-            hotKeyRef = ref
-        } else {
-            registrationError = "Could not register shortcut \(currentCombo.displayString) (error \(status)). It may be used by another app."
+            var ref: EventHotKeyRef?
+            let hotKeyID = EventHotKeyID(signature: signature, id: action.rawValue)
+            let carbonModifiers = Self.carbonModifierFlags(from: config.combo.modifiers)
+            let status = RegisterEventHotKey(
+                config.combo.keyCode,
+                carbonModifiers,
+                hotKeyID,
+                GetApplicationEventTarget(),
+                0,
+                &ref
+            )
+
+            if status == noErr, let ref {
+                hotKeyRefs[action] = ref
+            } else {
+                registrationErrors[action] = "Could not register \(config.combo.displayString) (error \(status)). It may conflict with another shortcut."
+            }
         }
     }
 
-    private func unregisterCurrentHotKey() {
-        if let ref = hotKeyRef {
+    private func unregisterAll() {
+        for (_, ref) in hotKeyRefs {
             UnregisterEventHotKey(ref)
-            hotKeyRef = nil
         }
+        hotKeyRefs.removeAll()
     }
 
     private func installEventHandlerIfNeeded() {
@@ -103,9 +121,9 @@ final class HotKeyService {
 
             let service = Unmanaged<HotKeyService>.fromOpaque(userData).takeUnretainedValue()
             MainActor.assumeIsolated {
-                if pressedID.signature == service.hotKeyID.signature &&
-                    pressedID.id == service.hotKeyID.id {
-                    service.onTrigger?()
+                if pressedID.signature == service.signature,
+                   let action = HotKeyAction(rawValue: pressedID.id) {
+                    service.onTrigger?(action)
                 }
             }
             return noErr

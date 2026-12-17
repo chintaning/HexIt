@@ -6,6 +6,8 @@ struct BrandRowView: View {
     let brand: BrandPalette
     let allBrands: [BrandPalette]
     let includeHashPrefix: Bool
+    let uppercaseHex: Bool
+    let defaultCopyFormat: ColorCopyFormat
     let onPickFromScreen: () -> Void
     let onAddHex: (String) -> Bool
     let onRenameBrand: (String) -> Void
@@ -17,6 +19,9 @@ struct BrandRowView: View {
     let onEditColorHex: (UUID, String) -> Bool
     let onRenameColorLabel: (UUID, String?) -> Void
     let onRemoveColor: (UUID) -> Void
+    let onAddFont: (String) -> Void
+    let onUpdateFontRole: (UUID, String?) -> Void
+    let onRemoveFont: (UUID) -> Void
     let onCopyFeedback: (String, String) -> Void
     let onPopoverStateChanged: (Bool) -> Void
 
@@ -27,7 +32,9 @@ struct BrandRowView: View {
     @ViewState private var isAddingHex = false
     @ViewState private var hexDraft = ""
     @ViewState private var hexError = false
+    @ViewState private var isPickingFont = false
     @ViewState private var hoveredSwatch: SwatchColor?
+    @ViewState private var hoveredFont: BrandFont?
 
     @FocusState private var renameFocused: Bool
     @FocusState private var hexFocused: Bool
@@ -41,6 +48,10 @@ struct BrandRowView: View {
             }
 
             swatchStrip
+
+            if !brand.fonts.isEmpty {
+                fontStrip
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -64,6 +75,9 @@ struct BrandRowView: View {
         }
         .contextMenu {
             brandMenuItems
+        }
+        .onChange(of: isPickingFont) { _, newValue in
+            onPopoverStateChanged(newValue)
         }
     }
 
@@ -94,10 +108,8 @@ struct BrandRowView: View {
 
             Spacer(minLength: 6)
 
-            if let hoveredSwatch {
-                let hexText = ColorConverter.displayHex(hoveredSwatch.hex, includeHashPrefix: includeHashPrefix)
-                let text = hoveredSwatch.label.map { "\($0) · \(hexText)" } ?? hexText
-                Text(text)
+            if let hoverText = activeHoverHeaderText {
+                Text(hoverText)
                     .font(.system(size: 10, weight: .medium, design: .monospaced))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
@@ -133,6 +145,13 @@ struct BrandRowView: View {
                 } label: {
                     Label("Paste or Type Hex", systemImage: "number")
                 }
+
+                Button {
+                    isPickingFont = true
+                    onPopoverStateChanged(true)
+                } label: {
+                    Label("Add Font…", systemImage: "textformat")
+                }
             } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 11, weight: .semibold))
@@ -143,9 +162,41 @@ struct BrandRowView: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("Add color to \(brand.name)")
+            .help("Add color or font to \(brand.name)")
+            .popover(isPresented: $isPickingFont, arrowEdge: .bottom) {
+                FontPickerPopover(
+                    existingFamilies: Set(brand.fonts.map(\.familyName)),
+                    onSelect: { family in
+                        onAddFont(family)
+                        isPickingFont = false
+                        onPopoverStateChanged(false)
+                    },
+                    onCancel: {
+                        isPickingFont = false
+                        onPopoverStateChanged(false)
+                    }
+                )
+            }
         }
         .frame(height: 22)
+    }
+
+    private var activeHoverHeaderText: String? {
+        if let hoveredSwatch {
+            let hexText = ColorConverter.displayHex(
+                hoveredSwatch.hex,
+                includeHashPrefix: includeHashPrefix,
+                uppercase: uppercaseHex
+            )
+            return hoveredSwatch.label.map { "\($0) · \(hexText)" } ?? hexText
+        }
+        if let hoveredFont {
+            if let role = hoveredFont.role, !role.isEmpty {
+                return "\(role) · \(hoveredFont.familyName)"
+            }
+            return hoveredFont.familyName
+        }
+        return nil
     }
 
     @ViewBuilder
@@ -169,7 +220,7 @@ struct BrandRowView: View {
                 onExportBrand(.hexList)
             }
         }
-        .disabled(brand.colors.isEmpty)
+        .disabled(brand.colors.isEmpty && brand.fonts.isEmpty)
 
         Divider()
 
@@ -253,7 +304,7 @@ struct BrandRowView: View {
 
     @ViewBuilder
     private var swatchStrip: some View {
-        if brand.colors.isEmpty {
+        if brand.colors.isEmpty && brand.fonts.isEmpty {
             HStack(spacing: 6) {
                 Text("Click + or drag a color here")
                     .font(.system(size: 11))
@@ -261,7 +312,7 @@ struct BrandRowView: View {
                 Spacer()
             }
             .padding(.vertical, 4)
-        } else {
+        } else if !brand.colors.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(brand.colors) { swatch in
@@ -269,6 +320,8 @@ struct BrandRowView: View {
                             swatch: swatch,
                             diameter: 26,
                             includeHashPrefix: includeHashPrefix,
+                            uppercaseHex: uppercaseHex,
+                            defaultCopyFormat: defaultCopyFormat,
                             brandsForPromotion: allBrands.filter { $0.id != brand.id },
                             dragPayload: "hexit-color:\(swatch.hex)",
                             onCopy: onCopyFeedback,
@@ -295,6 +348,31 @@ struct BrandRowView: View {
                 .padding(.vertical, 5)
                 .padding(.horizontal, 4)
             }
+        }
+    }
+
+    private var fontStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(brand.fonts) { font in
+                    FontPillView(
+                        font: font,
+                        onCopy: onCopyFeedback,
+                        onHoverChange: { hovered in
+                            hoveredFont = hovered
+                        },
+                        onEditRole: { newRole in
+                            onUpdateFontRole(font.id, newRole)
+                        },
+                        onRemove: {
+                            onRemoveFont(font.id)
+                        },
+                        onPopoverStateChanged: onPopoverStateChanged
+                    )
+                }
+            }
+            .padding(.vertical, 2)
+            .padding(.horizontal, 2)
         }
     }
 
@@ -366,5 +444,117 @@ struct BrandRowView: View {
             }
         }
         return true
+    }
+}
+
+private struct FontPickerPopover: View {
+    let existingFamilies: Set<String>
+    let onSelect: (String) -> Void
+    let onCancel: () -> Void
+
+    @ViewState private var query = ""
+    @FocusState private var isSearchFocused: Bool
+
+    private let allFamilies: [String] = NSFontManager.shared.availableFontFamilies.sorted()
+
+    private var filteredFamilies: [String] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return Array(allFamilies.prefix(60))
+        }
+        return allFamilies.filter { $0.localizedCaseInsensitiveContains(trimmed) }
+    }
+
+    private var customQueryFamily: String? {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let alreadyListed = allFamilies.contains { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
+        return alreadyListed ? nil : trimmed
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+
+                TextField("Search or type font…", text: $query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .focused($isSearchFocused)
+                    .onSubmit {
+                        if let first = filteredFamilies.first {
+                            onSelect(first)
+                        } else if let custom = customQueryFamily {
+                            onSelect(custom)
+                        }
+                    }
+                    .onExitCommand(perform: onCancel)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    if let custom = customQueryFamily {
+                        Button {
+                            onSelect(custom)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "plus.circle.fill")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Color.accentColor)
+                                Text("Add \"\(custom)\"")
+                                    .font(.system(size: 11.5, weight: .medium))
+                                Spacer()
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    ForEach(filteredFamilies, id: \.self) { family in
+                        let isAlreadyAdded = existingFamilies.contains(family)
+                        Button {
+                            onSelect(family)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text("Aa")
+                                    .font(.custom(family, size: 12))
+                                    .frame(width: 22, alignment: .center)
+                                    .foregroundStyle(.primary)
+
+                                Text(family)
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(isAlreadyAdded ? .tertiary : .primary)
+                                    .lineLimit(1)
+
+                                Spacer()
+
+                                if isAlreadyAdded {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(height: 185)
+        }
+        .padding(10)
+        .frame(width: 225)
+        .onAppear {
+            isSearchFocused = true
+        }
     }
 }

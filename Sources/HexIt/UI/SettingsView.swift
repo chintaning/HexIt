@@ -1,6 +1,7 @@
 import AppKit
 import HexItCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     let store: PaletteStore
@@ -9,14 +10,15 @@ struct SettingsView: View {
 
     @ViewState private var launchAtLogin = LaunchAtLoginService.isEnabled
     @ViewState private var launchAtLoginError: String?
+    @ViewState private var backupStatusMessage: String?
 
     var body: some View {
         Form {
-            Section("Eyedropper Hotkey") {
-                Toggle("Enable global eyedropper hotkey", isOn: $settings.isHotKeyEnabled)
+            Section("Shortcuts") {
+                Toggle("Enable eyedropper hotkey", isOn: $settings.isHotKeyEnabled)
 
                 HStack {
-                    Text("Shortcut")
+                    Text("Eyedropper shortcut")
                     Spacer()
                     HotKeyRecorderControl(
                         combo: $settings.hotKey,
@@ -34,20 +36,69 @@ struct SettingsView: View {
                 }
                 .opacity(settings.isHotKeyEnabled ? 1.0 : 0.5)
 
-                if let error = hotKeyService.registrationError {
+                if let error = hotKeyService.registrationErrors[.eyedropper] {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+
+                Toggle("Enable tray toggle hotkey", isOn: $settings.isTrayHotKeyEnabled)
+
+                HStack {
+                    Text("Open / close tray")
+                    Spacer()
+                    HotKeyRecorderControl(
+                        combo: $settings.trayHotKey,
+                        isEnabled: settings.isTrayHotKeyEnabled,
+                        hotKeyService: hotKeyService
+                    )
+                    Button("Reset") {
+                        settings.resetTrayHotKeyToDefault()
+                    }
+                    .controlSize(.small)
+                    .disabled(
+                        settings.isTrayHotKeyEnabled &&
+                        settings.trayHotKey == .defaultTrayToggle
+                    )
+                }
+                .opacity(settings.isTrayHotKeyEnabled ? 1.0 : 0.5)
+
+                if let error = hotKeyService.registrationErrors[.toggleTray] {
                     Text(error)
                         .font(.caption)
                         .foregroundStyle(.red)
                 }
             }
 
-            Section("Swatches & Layout") {
+            Section("Copy & Formatting") {
+                Picker("Click swatch copies", selection: $settings.defaultCopyFormat) {
+                    ForEach(ColorCopyFormat.allCases, id: \.self) { format in
+                        Text(format.rawValue).tag(format)
+                    }
+                }
+
                 Toggle("Include # prefix when copying hex", isOn: $settings.includeHashPrefix)
-                Toggle("Show Recent Picks strip", isOn: $settings.showRecentPicks)
+                Toggle("Uppercase hex letters (#3B82F6)", isOn: $settings.uppercaseHex)
                 Toggle("Add copied hex codes to Recents", isOn: $settings.monitorClipboardHex)
             }
 
-            Section("General") {
+            Section("Appearance & Tray") {
+                Picker("Menu bar icon", selection: $settings.menuBarIconStyle) {
+                    ForEach(MenuBarIconStyle.allCases, id: \.self) { style in
+                        Text(style.rawValue).tag(style)
+                    }
+                }
+
+                Picker("Copy toast pill", selection: $settings.toastBehavior) {
+                    ForEach(ToastBehavior.allCases, id: \.self) { behavior in
+                        Text(behavior.rawValue).tag(behavior)
+                    }
+                }
+
+                Toggle("Show Recent Picks strip", isOn: $settings.showRecentPicks)
+            }
+
+            Section("General & Backup") {
                 Toggle("Launch HexIt at login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, newValue in
                         launchAtLoginError = nil
@@ -66,22 +117,72 @@ struct SettingsView: View {
                 }
 
                 HStack {
-                    Text("Palettes File")
+                    Text("Palettes Backup")
                     Spacer()
-                    Button("Reveal in Finder") {
+                    Button("Import…") {
+                        importBackup()
+                    }
+                    .controlSize(.small)
+
+                    Button("Export…") {
+                        exportBackup()
+                    }
+                    .controlSize(.small)
+
+                    Button("Reveal") {
                         let target = FileManager.default.fileExists(atPath: store.storageURL.path)
                             ? store.storageURL
                             : store.storageURL.deletingLastPathComponent()
                         NSWorkspace.shared.activateFileViewerSelecting([target])
                     }
                     .controlSize(.small)
+                    .help("Reveal palettes.json in Finder")
+                }
+
+                if let backupStatusMessage {
+                    Text(backupStatusMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
         .formStyle(.grouped)
-        .frame(width: 400, height: 345)
+        .frame(width: 430, height: 530)
         .onAppear {
             launchAtLogin = LaunchAtLoginService.isEnabled
+        }
+    }
+
+    private func exportBackup() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "HexIt-palettes.json"
+        panel.title = "Export HexIt Palettes"
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try store.exportBackupData()
+            try data.write(to: url, options: .atomic)
+            backupStatusMessage = "Exported backup to \(url.lastPathComponent)."
+        } catch {
+            backupStatusMessage = "Export failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func importBackup() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.title = "Import HexIt Palettes"
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try Data(contentsOf: url)
+            let count = try store.importBackupData(data)
+            backupStatusMessage = "Imported \(count) brand(s)."
+        } catch {
+            backupStatusMessage = "Import failed: invalid palettes JSON."
         }
     }
 }
@@ -121,14 +222,12 @@ private struct HotKeyRecorderControl: View {
         hotKeyService.suspendForRecording()
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            // Esc cancels recording
             if event.keyCode == 53 {
                 stopRecording()
                 return nil
             }
 
             let modifiers = HotKeyModifiers(nsEventFlags: event.modifierFlags)
-            // Require at least one modifier key (Cmd, Option, Control, or Shift) so plain typing isn't bound
             guard !modifiers.isEmpty else {
                 NSSound.beep()
                 return nil

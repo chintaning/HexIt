@@ -45,6 +45,47 @@ struct PaletteStoreTests {
         #expect(reloaded.brands.isEmpty)
     }
 
+    @Test("Persists brand fonts and decodes legacy v1 JSON without fonts key")
+    func persistsFontsAndDecodesLegacyJSON() throws {
+        let storageURL = makeTempStorageURL()
+        defer { try? FileManager.default.removeItem(at: storageURL.deletingLastPathComponent()) }
+
+        try FileManager.default.createDirectory(
+            at: storageURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        let legacyJSON = """
+        {
+          "version": 1,
+          "brands": [
+            {
+              "id": "11111111-1111-1111-1111-111111111111",
+              "name": "Legacy Brand",
+              "colors": [],
+              "createdAt": "2026-12-17T00:00:00Z"
+            }
+          ],
+          "recentPicks": []
+        }
+        """
+        try legacyJSON.data(using: .utf8)!.write(to: storageURL)
+
+        let store = PaletteStore(storageURL: storageURL)
+        #expect(store.brands.count == 1)
+        #expect(store.brands[0].fonts.isEmpty)
+
+        let font = try #require(store.addFont(familyName: "Inter", role: "Body", toBrand: store.brands[0].id))
+        store.updateFontRole(fontID: font.id, inBrand: store.brands[0].id, role: "Heading")
+
+        let reloaded = PaletteStore(storageURL: storageURL)
+        #expect(reloaded.brands[0].fonts.count == 1)
+        #expect(reloaded.brands[0].fonts[0].familyName == "Inter")
+        #expect(reloaded.brands[0].fonts[0].role == "Heading")
+
+        reloaded.removeFont(fontID: font.id, fromBrand: reloaded.brands[0].id)
+        #expect(reloaded.brands[0].fonts.isEmpty)
+    }
+
     @Test("Deduplicates recent picks and caps at maxRecentPicks")
     func recentPicksDeduplicationAndCap() throws {
         let storageURL = makeTempStorageURL()
@@ -85,21 +126,66 @@ struct PaletteStoreTests {
 
         let settings = HexItSettings(defaults: defaults)
         #expect(settings.includeHashPrefix == true)
+        #expect(settings.uppercaseHex == true)
+        #expect(settings.defaultCopyFormat == .hex)
+        #expect(settings.toastBehavior == .always)
+        #expect(settings.menuBarIconStyle == .purpleHash)
         #expect(settings.monitorClipboardHex == true)
         #expect(settings.isHotKeyEnabled == true)
         #expect(settings.hotKey == .defaultEyedropper)
         #expect(settings.hotKey.displayString == "⇧⌘C")
+        #expect(settings.isTrayHotKeyEnabled == true)
+        #expect(settings.trayHotKey == .defaultTrayToggle)
+        #expect(settings.trayHotKey.displayString == "⌥⌘H")
 
         settings.includeHashPrefix = false
+        settings.uppercaseHex = false
+        settings.defaultCopyFormat = .css
+        settings.toastBehavior = .eyedropperOnly
+        settings.menuBarIconStyle = .monochromeHash
         settings.monitorClipboardHex = false
         settings.isHotKeyEnabled = false
         settings.hotKey = HotKeyCombo(keyCode: 35, modifiers: [.option])
+        settings.isTrayHotKeyEnabled = false
+        settings.trayHotKey = HotKeyCombo(keyCode: 3, modifiers: [.control, .option])
         #expect(settings.hotKey.displayString == "⌥P")
 
         let reloaded = HexItSettings(defaults: defaults)
         #expect(reloaded.includeHashPrefix == false)
+        #expect(reloaded.uppercaseHex == false)
+        #expect(reloaded.defaultCopyFormat == .css)
+        #expect(reloaded.toastBehavior == .eyedropperOnly)
+        #expect(reloaded.menuBarIconStyle == .monochromeHash)
         #expect(reloaded.monitorClipboardHex == false)
         #expect(reloaded.isHotKeyEnabled == false)
         #expect(reloaded.hotKey == HotKeyCombo(keyCode: 35, modifiers: [.option]))
+        #expect(reloaded.isTrayHotKeyEnabled == false)
+        #expect(reloaded.trayHotKey == HotKeyCombo(keyCode: 3, modifiers: [.control, .option]))
+    }
+
+    @Test("Exports and imports backup JSON")
+    func backupExportAndImport() throws {
+        let sourceURL = makeTempStorageURL()
+        let destURL = makeTempStorageURL()
+        defer {
+            try? FileManager.default.removeItem(at: sourceURL.deletingLastPathComponent())
+            try? FileManager.default.removeItem(at: destURL.deletingLastPathComponent())
+        }
+
+        let source = PaletteStore(storageURL: sourceURL)
+        let brand = try #require(source.addBrand(name: "Noting"))
+        source.addColor(hex: "#3B82F6", label: "Primary", toBrand: brand.id)
+        source.addFont(familyName: "Inter", role: "Body", toBrand: brand.id)
+        source.recordRecentPick(hex: "#10B981")
+
+        let backupData = try source.exportBackupData()
+
+        let dest = PaletteStore(storageURL: destURL)
+        let count = try dest.importBackupData(backupData)
+        #expect(count == 1)
+        #expect(dest.brands.count == 1)
+        #expect(dest.brands[0].colors.map(\.hex) == ["#3B82F6"])
+        #expect(dest.brands[0].fonts.map(\.familyName) == ["Inter"])
+        #expect(dest.recentPicks.map(\.hex) == ["#10B981"])
     }
 }

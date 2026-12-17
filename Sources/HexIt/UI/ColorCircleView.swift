@@ -5,6 +5,8 @@ struct ColorCircleView: View {
     let swatch: SwatchColor
     let diameter: CGFloat
     let includeHashPrefix: Bool
+    var uppercaseHex: Bool = true
+    var defaultCopyFormat: ColorCopyFormat = .hex
     var brandsForPromotion: [BrandPalette] = []
     var dragPayload: String?
     var onCopy: ((String, String) -> Void)?
@@ -28,7 +30,7 @@ struct ColorCircleView: View {
 
     var body: some View {
         Button {
-            copyFormatted(.hex)
+            copyFormatted(defaultCopyFormat)
             triggerCopyPulse()
         } label: {
             ZStack {
@@ -179,7 +181,11 @@ struct ColorCircleView: View {
     }
 
     private var displayHex: String {
-        ColorConverter.displayHex(swatch.hex, includeHashPrefix: includeHashPrefix)
+        ColorConverter.displayHex(
+            swatch.hex,
+            includeHashPrefix: includeHashPrefix,
+            uppercase: uppercaseHex
+        )
     }
 
     private var tooltipText: String {
@@ -194,7 +200,8 @@ struct ColorCircleView: View {
             swatch.hex,
             label: swatch.label,
             format: format,
-            includeHashPrefix: includeHashPrefix
+            includeHashPrefix: includeHashPrefix,
+            uppercase: uppercaseHex
         )
         ClipboardService.copy(value)
         onRecordRecent?(swatch.hex)

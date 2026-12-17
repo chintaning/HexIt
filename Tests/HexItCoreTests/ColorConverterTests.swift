@@ -41,7 +41,9 @@ struct ColorConverterTests {
     @Test("Formats Hex, RGB, HSL, SwiftUI, and CSS outputs")
     func formatsOutputs() {
         #expect(ColorConverter.formatted("#3B82F6", format: .hex, includeHashPrefix: true) == "#3B82F6")
+        #expect(ColorConverter.formatted("#3B82F6", format: .hex, includeHashPrefix: true, uppercase: false) == "#3b82f6")
         #expect(ColorConverter.formatted("#3B82F6", format: .hex, includeHashPrefix: false) == "3B82F6")
+        #expect(ColorConverter.formatted("#3B82F6", format: .hex, includeHashPrefix: false, uppercase: false) == "3b82f6")
         #expect(ColorConverter.formatted("#3B82F6", format: .rgb, includeHashPrefix: true) == "rgb(59, 130, 246)")
         #expect(ColorConverter.formatted("#3B82F6", format: .hsl, includeHashPrefix: true) == "hsl(217, 91%, 60%)")
         #expect(
@@ -76,6 +78,27 @@ struct ColorConverterTests {
 
         let hexList = ColorConverter.exportBrand(brand, format: .hexList, includeHashPrefix: false)
         #expect(hexList == "Primary: 3B82F6\n10B981")
+    }
+
+    @Test("Formats and exports brand fonts")
+    func formatsAndExportsFonts() {
+        let font = BrandFont(familyName: "Inter", role: "Body")
+        #expect(ColorConverter.formattedFont(font, format: .name) == "Inter")
+        #expect(ColorConverter.formattedFont(font, format: .css) == "font-family: 'Inter', sans-serif;")
+        #expect(ColorConverter.formattedFont(font, format: .swiftUI) == "Font.custom(\"Inter\", size: 16)")
+
+        let mono = BrandFont(familyName: "JetBrains Mono", role: "Code")
+        #expect(ColorConverter.formattedFont(mono, format: .css) == "font-family: 'JetBrains Mono', monospace;")
+
+        let brand = BrandPalette(
+            name: "Studio",
+            colors: [SwatchColor(hex: "#3B82F6", label: "Primary")],
+            fonts: [font, mono]
+        )
+        let css = ColorConverter.exportBrand(brand, format: .css, includeHashPrefix: true)
+        #expect(css.contains("--primary: #3B82F6;"))
+        #expect(css.contains("--font-body: 'Inter', sans-serif;"))
+        #expect(css.contains("--font-code: 'JetBrains Mono', monospace;"))
     }
 
     @Test("Detects light vs dark colors for contrast checkmarks")

@@ -22,10 +22,16 @@ public struct HotKeyCombo: Codable, Equatable, Hashable, Sendable {
         self.modifiers = modifiers
     }
 
-    /// Default global eyedropper shortcut: ⌘ + ⇧ + C
+    /// Default global eyedropper shortcut: ⇧⌘C
     public static let defaultEyedropper = HotKeyCombo(
         keyCode: 8, // kVK_ANSI_C
         modifiers: [.command, .shift]
+    )
+
+    /// Default global tray toggle shortcut: ⌥⌘H
+    public static let defaultTrayToggle = HotKeyCombo(
+        keyCode: 4, // kVK_ANSI_H
+        modifiers: [.option, .command]
     )
 
     public var displayString: String {
