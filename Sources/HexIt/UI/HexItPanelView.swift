@@ -223,6 +223,8 @@ struct HexItPanelView: View {
                                     swatch: pick,
                                     diameter: 22,
                                     includeHashPrefix: settings.includeHashPrefix,
+                                    uppercaseHex: settings.uppercaseHex,
+                                    defaultCopyFormat: settings.defaultCopyFormat,
                                     brandsForPromotion: store.brands,
                                     dragPayload: "hexit-pick:\(pick.id.uuidString):\(pick.hex)",
                                     onCopy: onCopyFeedback,
@@ -248,7 +250,11 @@ struct HexItPanelView: View {
     }
 
     private func hoverHexPill(for swatch: SwatchColor) -> some View {
-        let hexText = ColorConverter.displayHex(swatch.hex, includeHashPrefix: settings.includeHashPrefix)
+        let hexText = ColorConverter.displayHex(
+            swatch.hex,
+            includeHashPrefix: settings.includeHashPrefix,
+            uppercase: settings.uppercaseHex
+        )
         let text = swatch.label.map { "\($0) · \(hexText)" } ?? hexText
         return Text(text)
             .font(.system(size: 10, weight: .medium, design: .monospaced))
@@ -310,6 +316,8 @@ struct HexItPanelView: View {
                             brand: brand,
                             allBrands: store.brands,
                             includeHashPrefix: settings.includeHashPrefix,
+                            uppercaseHex: settings.uppercaseHex,
+                            defaultCopyFormat: settings.defaultCopyFormat,
                             onPickFromScreen: {
                                 onPickColorForPanel(brand.id)
                             },
@@ -326,7 +334,8 @@ struct HexItPanelView: View {
                                 let exported = ColorConverter.exportBrand(
                                     brand,
                                     format: format,
-                                    includeHashPrefix: settings.includeHashPrefix
+                                    includeHashPrefix: settings.includeHashPrefix,
+                                    uppercase: settings.uppercaseHex
                                 )
                                 ClipboardService.copy(exported)
                                 let firstHex = brand.colors.first?.hex ?? "#3B82F6"
@@ -351,6 +360,15 @@ struct HexItPanelView: View {
                             },
                             onRemoveColor: { colorID in
                                 store.removeColor(colorID: colorID, fromBrand: brand.id)
+                            },
+                            onAddFont: { family in
+                                store.addFont(familyName: family, toBrand: brand.id)
+                            },
+                            onUpdateFontRole: { fontID, role in
+                                store.updateFontRole(fontID: fontID, inBrand: brand.id, role: role)
+                            },
+                            onRemoveFont: { fontID in
+                                store.removeFont(fontID: fontID, fromBrand: brand.id)
                             },
                             onCopyFeedback: onCopyFeedback,
                             onPopoverStateChanged: onPopoverStateChanged

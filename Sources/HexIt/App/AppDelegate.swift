@@ -40,8 +40,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             toastManager: toastManager
         )
         hotKeyService = HotKeyService()
-        hotKeyService.onTrigger = { [weak self] in
-            self?.triggerGlobalEyedropper()
+        hotKeyService.onTrigger = { [weak self] action in
+            switch action {
+            case .eyedropper:
+                self?.triggerGlobalEyedropper()
+            case .toggleTray:
+                self?.togglePanel()
+            }
         }
         settings.onHotKeyChanged = { [weak self] in
             self?.syncHotKeyRegistration()
@@ -53,6 +58,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.clipboardMonitorService.syncMonitoringState()
         }
         clipboardMonitorService.syncMonitoringState()
+
+        settings.onMenuBarIconChanged = { [weak self] in
+            self?.applyStatusItemIcon()
+        }
 
         setupStatusItem()
         setupSquirclePanel()
@@ -95,22 +104,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         guard let button = statusItem.button else { return }
 
-        let icon = makeMenuBarHashIcon()
-        icon.isTemplate = true
-        button.image = icon
+        applyStatusItemIcon()
 
         button.target = self
         button.action = #selector(handleStatusItemClick(_:))
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
     }
 
-    private func makeMenuBarHashIcon() -> NSImage {
+    private func applyStatusItemIcon() {
+        guard let button = statusItem?.button else { return }
+        switch settings.menuBarIconStyle {
+        case .purpleHash:
+            button.image = makeMenuBarHashIcon(
+                color: NSColor(srgbRed: 0.545, green: 0.361, blue: 0.965, alpha: 1.0),
+                isTemplate: false
+            )
+        case .monochromeHash:
+            button.image = makeMenuBarHashIcon(color: .labelColor, isTemplate: true)
+        case .eyedropper:
+            if let image = NSImage(systemSymbolName: "eyedropper.halffull", accessibilityDescription: "HexIt")
+                ?? NSImage(systemSymbolName: "eyedropper", accessibilityDescription: "HexIt") {
+                image.isTemplate = true
+                button.image = image
+            }
+        }
+    }
+
+    private func makeMenuBarHashIcon(color: NSColor, isTemplate: Bool) -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let image = NSImage(size: size, flipped: false) { _ in
-            NSColor.labelColor.setStroke()
+            color.setStroke()
 
             let path = NSBezierPath()
-            path.lineWidth = 1.65
+            path.lineWidth = 1.75
             path.lineCapStyle = .round
 
             let cx: CGFloat = 9.0
@@ -121,14 +147,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let vHalfH: CGFloat = 5.4
             let hHalfW: CGFloat = 5.5
 
-            // Slanted vertical strokes
             path.move(to: NSPoint(x: cx - vx - slant, y: cy - vHalfH))
             path.line(to: NSPoint(x: cx - vx + slant, y: cy + vHalfH))
 
             path.move(to: NSPoint(x: cx + vx - slant, y: cy - vHalfH))
             path.line(to: NSPoint(x: cx + vx + slant, y: cy + vHalfH))
 
-            // Horizontal strokes
             path.move(to: NSPoint(x: cx - hHalfW + 0.35, y: cy + hy))
             path.line(to: NSPoint(x: cx + hHalfW + 0.35, y: cy + hy))
 
@@ -138,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             path.stroke()
             return true
         }
-        image.isTemplate = true
+        image.isTemplate = isTemplate
         return image
     }
 
@@ -156,7 +180,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.pickColorFromPanel(targetBrandID: brandID)
             },
             onCopyFeedback: { [weak self] message, hex in
-                self?.toastManager.show(message: message, swatchHex: hex)
+                guard let self, self.settings.toastBehavior == .always else { return }
+                self.toastManager.show(message: message, swatchHex: hex)
             },
             onOpenSettings: { [weak self] in
                 self?.openSettings()
@@ -208,6 +233,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             keyEquivalent: ""
         )
         toggleItem.target = self
+        if settings.isTrayHotKeyEnabled {
+            let base = squirclePanel.isVisible ? "Hide HexIt" : "Open HexIt"
+            toggleItem.title = "\(base) (\(settings.trayHotKey.displayString))"
+        }
         menu.addItem(toggleItem)
 
         menu.addItem(.separator())
@@ -373,8 +402,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func syncHotKeyRegistration() {
         hotKeyService.update(
-            combo: settings.hotKey,
-            enabled: settings.isHotKeyEnabled
+            eyedropperCombo: settings.hotKey,
+            eyedropperEnabled: settings.isHotKeyEnabled,
+            trayCombo: settings.trayHotKey,
+            trayEnabled: settings.isTrayHotKeyEnabled
         )
     }
 }

@@ -28,7 +28,8 @@ final class EyedropperService {
                    let normalizedHex = ColorConverter.hex(from: pickedColor) {
                     let formatted = ColorConverter.displayHex(
                         normalizedHex,
-                        includeHashPrefix: self.settings.includeHashPrefix
+                        includeHashPrefix: self.settings.includeHashPrefix,
+                        uppercase: self.settings.uppercaseHex
                     )
                     ClipboardService.copy(formatted)
 
@@ -37,10 +38,12 @@ final class EyedropperService {
                     }
                     self.store.recordRecentPick(hex: normalizedHex)
 
-                    self.toastManager.show(
-                        message: "Copied \(formatted)",
-                        swatchHex: normalizedHex
-                    )
+                    if self.settings.toastBehavior != .off {
+                        self.toastManager.show(
+                            message: "Copied \(formatted)",
+                            swatchHex: normalizedHex
+                        )
+                    }
                 }
 
                 completion?()

@@ -100,6 +100,39 @@ public final class PaletteStore {
         save()
     }
 
+    // MARK: - Brand Fonts
+
+    @discardableResult
+    public func addFont(familyName: String, role: String? = nil, toBrand brandID: UUID) -> BrandFont? {
+        let trimmed = familyName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let brandIndex = brands.firstIndex(where: { $0.id == brandID }) else {
+            return nil
+        }
+        let font = BrandFont(familyName: trimmed, role: role)
+        brands[brandIndex].fonts.append(font)
+        save()
+        return font
+    }
+
+    public func updateFontRole(fontID: UUID, inBrand brandID: UUID, role: String?) {
+        guard let brandIndex = brands.firstIndex(where: { $0.id == brandID }),
+              let fontIndex = brands[brandIndex].fonts.firstIndex(where: { $0.id == fontID }) else {
+            return
+        }
+        let trimmed = role?.trimmingCharacters(in: .whitespacesAndNewlines)
+        brands[brandIndex].fonts[fontIndex].role = (trimmed?.isEmpty == false) ? trimmed : nil
+        save()
+    }
+
+    public func removeFont(fontID: UUID, fromBrand brandID: UUID) {
+        guard let brandIndex = brands.firstIndex(where: { $0.id == brandID }) else {
+            return
+        }
+        brands[brandIndex].fonts.removeAll { $0.id == fontID }
+        save()
+    }
+
     // MARK: - Recent Picks
 
     @discardableResult
@@ -138,6 +171,46 @@ public final class PaletteStore {
     public func clearRecentPicks() {
         recentPicks.removeAll()
         save()
+    }
+
+    // MARK: - Backup Import / Export
+
+    public func exportBackupData() throws -> Data {
+        let doc = PaletteDocument(version: 1, brands: brands, recentPicks: recentPicks)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(doc)
+    }
+
+    @discardableResult
+    public func importBackupData(_ data: Data) throws -> Int {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let doc = try decoder.decode(PaletteDocument.self, from: data)
+
+        var importedCount = 0
+        for brand in doc.brands {
+            if let existingIdx = brands.firstIndex(where: { $0.id == brand.id }) {
+                brands[existingIdx] = brand
+            } else {
+                brands.append(brand)
+            }
+            importedCount += 1
+        }
+
+        for pick in doc.recentPicks.reversed() {
+            if let normalized = ColorConverter.normalizeHex(pick.hex) {
+                recentPicks.removeAll { $0.hex == normalized }
+                recentPicks.insert(SwatchColor(id: pick.id, hex: normalized, label: pick.label, createdAt: pick.createdAt), at: 0)
+            }
+        }
+        if recentPicks.count > Self.maxRecentPicks {
+            recentPicks = Array(recentPicks.prefix(Self.maxRecentPicks))
+        }
+
+        save()
+        return importedCount
     }
 
     // MARK: - Persistence
