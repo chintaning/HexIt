@@ -23,6 +23,9 @@ mkdir -p "${APP_BUNDLE}/Contents/Resources"
 cp "${EXECUTABLE}" "${APP_BUNDLE}/Contents/MacOS/HexIt"
 chmod +x "${APP_BUNDLE}/Contents/MacOS/HexIt"
 cp "${ROOT_DIR}/Resources/Info.plist" "${APP_BUNDLE}/Contents/Info.plist"
+if [[ -n "${HEXIT_VERSION:-}" ]] && [[ -x /usr/libexec/PlistBuddy ]]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${HEXIT_VERSION}" "${APP_BUNDLE}/Contents/Info.plist"
+fi
 if [[ -f "${ROOT_DIR}/Resources/AppIcon.icns" ]]; then
     cp "${ROOT_DIR}/Resources/AppIcon.icns" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
 fi

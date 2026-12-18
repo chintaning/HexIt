@@ -14,12 +14,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var eyedropperService: EyedropperService!
     private var hotKeyService: HotKeyService!
     private var clipboardMonitorService: ClipboardMonitorService!
+    private var updateService: UpdateService!
 
     private var globalMouseMonitor: Any?
+    private var localMouseMonitor: Any?
     private var isInternalOverlayActive = false
 
     private let squircleSize = NSSize(width: 276, height: 396)
-    private let panelPadding: CGFloat = 18
+    private let panelPadding: CGFloat = 44
     private var panelSize: NSSize {
         NSSize(
             width: squircleSize.width + panelPadding * 2,
@@ -63,12 +65,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.applyStatusItemIcon()
         }
 
+        updateService = UpdateService()
+
         setupStatusItem()
         setupSquirclePanel()
         settingsWindowController = SettingsWindowController(
             store: store,
             settings: settings,
-            hotKeyService: hotKeyService
+            hotKeyService: hotKeyService,
+            updateService: updateService
         )
     }
 
@@ -344,26 +349,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             matching: [.leftMouseDown, .rightMouseDown]
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                guard self.squirclePanel.isVisible,
-                      !self.eyedropperService.isSampling,
-                      !self.isInternalOverlayActive else {
-                    return
-                }
-                let clickPoint = NSEvent.mouseLocation
-                // Let the status bar button's click handler toggle the panel closed cleanly
-                // instead of closing on mouse-down and reopening on mouse-up.
-                if let statusRect = self.statusItemScreenRect(), statusRect.contains(clickPoint) {
-                    return
-                }
+                self?.handleOutsideClickIfNeeded(at: NSEvent.mouseLocation)
+            }
+        }
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown]
+        ) { [weak self] event in
+            guard let self else { return event }
+            if event.window == self.squirclePanel {
+                let screenPoint = NSEvent.mouseLocation
                 let visibleSquircleFrame = self.squirclePanel.frame.insetBy(
                     dx: self.panelPadding,
                     dy: self.panelPadding
                 )
-                if !visibleSquircleFrame.contains(clickPoint) {
+                if !visibleSquircleFrame.contains(screenPoint) &&
+                    !self.eyedropperService.isSampling &&
+                    !self.isInternalOverlayActive {
                     self.closePanel()
+                    return nil
                 }
             }
+            return event
+        }
+    }
+
+    private func handleOutsideClickIfNeeded(at clickPoint: NSPoint) {
+        guard squirclePanel.isVisible,
+              !eyedropperService.isSampling,
+              !isInternalOverlayActive else {
+            return
+        }
+        if let statusRect = statusItemScreenRect(), statusRect.contains(clickPoint) {
+            return
+        }
+        let visibleSquircleFrame = squirclePanel.frame.insetBy(
+            dx: panelPadding,
+            dy: panelPadding
+        )
+        if !visibleSquircleFrame.contains(clickPoint) {
+            closePanel()
         }
     }
 
@@ -371,6 +395,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let monitor = globalMouseMonitor {
             NSEvent.removeMonitor(monitor)
             globalMouseMonitor = nil
+        }
+        if let monitor = localMouseMonitor {
+            NSEvent.removeMonitor(monitor)
+            localMouseMonitor = nil
         }
     }
 

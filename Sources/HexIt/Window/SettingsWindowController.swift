@@ -7,12 +7,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     init(
         store: PaletteStore,
         settings: HexItSettings,
-        hotKeyService: HotKeyService
+        hotKeyService: HotKeyService,
+        updateService: UpdateService
     ) {
         let rootView = SettingsView(
             store: store,
             settings: settings,
-            hotKeyService: hotKeyService
+            hotKeyService: hotKeyService,
+            updateService: updateService
         )
         let hostingController = NSHostingController(rootView: rootView)
         let window = NSWindow(contentViewController: hostingController)

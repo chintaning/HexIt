@@ -45,10 +45,10 @@ struct HexItPanelView: View {
             }
             .frame(width: 276, height: 396)
             .squircleLiquidGlass(cornerRadius: 24)
-            .shadow(color: .black.opacity(0.22), radius: 14, x: 0, y: 6)
+            .shadow(color: .black.opacity(0.20), radius: 16, x: 0, y: 8)
         }
-        .padding(18)
-        .frame(width: 312, height: 432)
+        .padding(44)
+        .frame(width: 364, height: 484)
         .background(Color.clear)
     }
 

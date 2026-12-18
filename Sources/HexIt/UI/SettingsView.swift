@@ -7,6 +7,7 @@ struct SettingsView: View {
     let store: PaletteStore
     @Bindable var settings: HexItSettings
     let hotKeyService: HotKeyService
+    let updateService: UpdateService
 
     @ViewState private var launchAtLogin = LaunchAtLoginService.isEnabled
     @ViewState private var launchAtLoginError: String?
@@ -145,9 +146,31 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+
+            Section("Updates") {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Version \(updateService.currentVersionString)")
+                            .font(.body)
+                        Text("Checks GitHub Releases (chintaning/HexIt)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Check for Updates") {
+                        Task {
+                            await updateService.checkForUpdates()
+                        }
+                    }
+                    .controlSize(.small)
+                    .disabled(updateService.isBusy)
+                }
+
+                updateStatusView
+            }
         }
         .formStyle(.grouped)
-        .frame(width: 430, height: 530)
+        .frame(width: 440, height: 615)
         .onAppear {
             launchAtLogin = LaunchAtLoginService.isEnabled
         }
@@ -183,6 +206,109 @@ struct SettingsView: View {
             backupStatusMessage = "Imported \(count) brand(s)."
         } catch {
             backupStatusMessage = "Import failed: invalid palettes JSON."
+        }
+    }
+
+    @ViewBuilder
+    private var updateStatusView: some View {
+        switch updateService.status {
+        case .idle:
+            EmptyView()
+
+        case .checking:
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Checking for updates…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+        case .upToDate(let version):
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Text("You're up to date (v\(version)).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+        case .available(let update):
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("HexIt v\(update.version.description) is available")
+                        .font(.callout.weight(.semibold))
+                    Spacer()
+                    Button("Release Notes") {
+                        NSWorkspace.shared.open(update.releasePageURL)
+                    }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                }
+
+                if !update.releaseNotes.isEmpty {
+                    ScrollView {
+                        Text(update.releaseNotes)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 68)
+                }
+
+                HStack {
+                    if update.assetSize > 0 {
+                        Text(ByteCountFormatter.string(fromByteCount: Int64(update.assetSize), countStyle: .file))
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                    Spacer()
+                    Button("Install & Relaunch") {
+                        Task {
+                            await updateService.downloadAndInstall(update)
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+            }
+
+        case .downloading(let progress):
+            VStack(alignment: .leading, spacing: 4) {
+                if let progress {
+                    ProgressView(value: progress)
+                    Text("Downloading update… \(Int((progress * 100).rounded()))%")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Downloading update…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+        case .installing:
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Installing update and relaunching…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+        case .failed(let message):
+            HStack {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                Spacer()
+                Button("Open Releases") {
+                    NSWorkspace.shared.open(UpdateChecker.defaultReleasesPageURL)
+                }
+                .controlSize(.small)
+            }
         }
     }
 }

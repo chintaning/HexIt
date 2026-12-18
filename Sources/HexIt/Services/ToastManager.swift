@@ -51,7 +51,7 @@ final class ToastManager {
         }
 
         let created = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 220, height: 48),
+            contentRect: NSRect(x: 0, y: 0, width: 380, height: 100),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -78,11 +78,11 @@ final class ToastManager {
         let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(mouseLocation) }) ?? NSScreen.main
         guard let screen = targetScreen else { return }
 
-        let width: CGFloat = 240
-        let height: CGFloat = 52
+        let width: CGFloat = 380
+        let height: CGFloat = 100
         let visible = screen.visibleFrame
         let x = visible.midX - width / 2
-        let y = visible.maxY - height - 14
+        let y = visible.maxY - height + 14
         panel.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
     }
 }
@@ -119,11 +119,13 @@ private struct ToastPillView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
+        .frame(maxWidth: 300)
 
         if #available(macOS 26.0, *) {
             label
                 .glassEffect(.regular, in: .capsule)
                 .shadow(color: .black.opacity(0.16), radius: 10, x: 0, y: 4)
+                .padding(24)
         } else {
             label
                 .background(.ultraThinMaterial, in: Capsule())
@@ -132,6 +134,7 @@ private struct ToastPillView: View {
                         .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.5)
                 )
                 .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 4)
+                .padding(24)
         }
     }
 
