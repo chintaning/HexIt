@@ -4,6 +4,7 @@ import SwiftUI
 struct HexItPanelView: View {
     let store: PaletteStore
     let settings: HexItSettings
+    let anchorState: PanelAnchorState
     let onPickColorForPanel: (UUID?) -> Void
     let onCopyFeedback: (String, String) -> Void
     let onOpenSettings: () -> Void
@@ -21,7 +22,7 @@ struct HexItPanelView: View {
             VStack(spacing: 0) {
                 headerBar
                     .padding(.horizontal, 16)
-                    .padding(.top, 14)
+                    .padding(.top, 23)
                     .padding(.bottom, 10)
 
                 if isCreatingBrand {
@@ -43,12 +44,16 @@ struct HexItPanelView: View {
 
                 brandsContent
             }
-            .frame(width: 276, height: 396)
-            .squircleLiquidGlass(cornerRadius: 24)
+            .frame(width: 276, height: 405)
+            .popoverSquircleLiquidGlass(
+                cornerRadius: 24,
+                arrowHeight: 9,
+                arrowCenterX: anchorState.arrowCenterX
+            )
             .shadow(color: .black.opacity(0.20), radius: 16, x: 0, y: 8)
         }
         .padding(44)
-        .frame(width: 364, height: 484)
+        .frame(width: 364, height: 493)
         .background(Color.clear)
     }
 

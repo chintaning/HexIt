@@ -453,7 +453,6 @@ private struct FontPickerPopover: View {
     let onCancel: () -> Void
 
     @ViewState private var query = ""
-    @FocusState private var isSearchFocused: Bool
 
     private let allFamilies: [String] = NSFontManager.shared.availableFontFamilies.sorted()
 
@@ -479,18 +478,19 @@ private struct FontPickerPopover: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
 
-                TextField("Search or type font…", text: $query)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12))
-                    .focused($isSearchFocused)
-                    .onSubmit {
+                AutoFocusSearchField(
+                    placeholder: "Search or type font…",
+                    text: $query,
+                    onSubmit: {
                         if let first = filteredFamilies.first {
                             onSelect(first)
                         } else if let custom = customQueryFamily {
                             onSelect(custom)
                         }
-                    }
-                    .onExitCommand(perform: onCancel)
+                    },
+                    onCancel: onCancel
+                )
+                .frame(height: 18)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
@@ -553,8 +553,87 @@ private struct FontPickerPopover: View {
         }
         .padding(10)
         .frame(width: 225)
-        .onAppear {
-            isSearchFocused = true
+    }
+}
+
+private struct AutoFocusSearchField: NSViewRepresentable {
+    let placeholder: String
+    @Binding var text: String
+    let onSubmit: () -> Void
+    let onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeNSView(context: Context) -> FocusableTextField {
+        let field = FocusableTextField()
+        field.placeholderString = placeholder
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize: 12)
+        field.delegate = context.coordinator
+        field.onCancel = onCancel
+        return field
+    }
+
+    func updateNSView(_ nsView: FocusableTextField, context: Context) {
+        if nsView.stringValue != text {
+            nsView.stringValue = text
         }
+        context.coordinator.parent = self
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: AutoFocusSearchField
+
+        init(_ parent: AutoFocusSearchField) {
+            self.parent = parent
+        }
+
+        func controlTextDidChange(_ obj: Notification) {
+            guard let field = obj.object as? NSTextField else { return }
+            parent.text = field.stringValue
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+                parent.onSubmit()
+                return true
+            }
+            if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+                parent.onCancel()
+                return true
+            }
+            return false
+        }
+    }
+}
+
+private final class FocusableTextField: NSTextField {
+    var onCancel: (() -> Void)?
+    private var didFocusOnAppear = false
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window, !didFocusOnAppear else { return }
+        didFocusOnAppear = true
+        DispatchQueue.main.async { [weak self, weak window] in
+            guard let self, let window else { return }
+            window.makeKey()
+            window.makeFirstResponder(self)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self, weak window] in
+            guard let self, let window else { return }
+            if window.firstResponder !== self.currentEditor() {
+                window.makeKey()
+                window.makeFirstResponder(self)
+            }
+        }
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        onCancel?()
     }
 }

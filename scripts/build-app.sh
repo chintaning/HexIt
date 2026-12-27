@@ -26,7 +26,15 @@ cp "${ROOT_DIR}/Resources/Info.plist" "${APP_BUNDLE}/Contents/Info.plist"
 if [[ -n "${HEXIT_VERSION:-}" ]] && [[ -x /usr/libexec/PlistBuddy ]]; then
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${HEXIT_VERSION}" "${APP_BUNDLE}/Contents/Info.plist"
 fi
-if [[ -f "${ROOT_DIR}/Resources/AppIcon.icns" ]]; then
+if [[ -d "${ROOT_DIR}/Resources/Assets.xcassets" ]] && command -v actool >/dev/null 2>&1; then
+    actool "${ROOT_DIR}/Resources/Assets.xcassets" \
+        --compile "${APP_BUNDLE}/Contents/Resources" \
+        --platform macosx \
+        --minimum-deployment-target 14.0 \
+        --app-icon AppIcon \
+        --output-partial-info-plist /tmp/hexit-actool-partial.plist >/dev/null
+    rm -f /tmp/hexit-actool-partial.plist
+elif [[ -f "${ROOT_DIR}/Resources/AppIcon.icns" ]]; then
     cp "${ROOT_DIR}/Resources/AppIcon.icns" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
 fi
 printf 'APPL????' > "${APP_BUNDLE}/Contents/PkgInfo"

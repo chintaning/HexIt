@@ -1,6 +1,13 @@
 import AppKit
 import HexItCore
+import Observation
 import SwiftUI
+
+@MainActor
+@Observable
+final class PanelAnchorState {
+    var arrowCenterX: CGFloat?
+}
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -19,8 +26,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var globalMouseMonitor: Any?
     private var localMouseMonitor: Any?
     private var isInternalOverlayActive = false
+    private let panelAnchorState = PanelAnchorState()
 
-    private let squircleSize = NSSize(width: 276, height: 396)
+    private let squircleSize = NSSize(width: 276, height: 405)
     private let panelPadding: CGFloat = 44
     private var panelSize: NSSize {
         NSSize(
@@ -181,6 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let rootView = HexItPanelView(
             store: store,
             settings: settings,
+            anchorState: panelAnchorState,
             onPickColorForPanel: { [weak self] brandID in
                 self?.pickColorFromPanel(targetBrandID: brandID)
             },
@@ -326,12 +335,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ?? NSScreen.main
 
         var squircleX = buttonScreenRect.midX - squircleSize.width / 2
-        var squircleY = buttonScreenRect.minY - squircleSize.height - 6
+        var squircleY = buttonScreenRect.minY - squircleSize.height - 4
 
         if let visible = targetScreen?.visibleFrame {
             squircleX = min(max(squircleX, visible.minX + 8), visible.maxX - squircleSize.width - 8)
             squircleY = max(squircleY, visible.minY + 8)
         }
+
+        panelAnchorState.arrowCenterX = buttonScreenRect.midX - squircleX
 
         let panelOrigin = NSPoint(
             x: squircleX - panelPadding,
