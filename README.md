@@ -1,6 +1,7 @@
 # HexIt
 
 A minimal, subtle macOS menu bar utility for storing brand color palettes and fonts, and picking `#HEX` codes anywhere on screen.
+
 https://github.com/user-attachments/assets/e0a8529b-4b28-4fab-9452-483167ebf42e
 
 ## Features
