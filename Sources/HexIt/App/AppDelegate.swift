@@ -147,32 +147,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let size = NSSize(width: 18, height: 18)
         let image = NSImage(size: size, flipped: false) { _ in
             color.setStroke()
+            color.setFill()
 
             let path = NSBezierPath()
-            path.lineWidth = 1.75
+            path.lineWidth = 1.45
             path.lineCapStyle = .round
 
             let cx: CGFloat = 9.0
             let cy: CGFloat = 9.0
-            let slant: CGFloat = 1.15
-            let vx: CGFloat = 2.75
-            let hy: CGFloat = 2.55
-            let vHalfH: CGFloat = 5.4
-            let hHalfW: CGFloat = 5.5
+            let dxPerDy: CGFloat = 0.24
+            let vx: CGFloat = 4.25
+            let hy: CGFloat = 4.15
+            let vHalfH: CGFloat = 6.55
+            let hHalfW: CGFloat = 6.65
 
-            path.move(to: NSPoint(x: cx - vx - slant, y: cy - vHalfH))
-            path.line(to: NSPoint(x: cx - vx + slant, y: cy + vHalfH))
+            let vShift = dxPerDy * vHalfH
+            let hShift = dxPerDy * hy
 
-            path.move(to: NSPoint(x: cx + vx - slant, y: cy - vHalfH))
-            path.line(to: NSPoint(x: cx + vx + slant, y: cy + vHalfH))
+            // Wide-spaced slanted vertical strokes
+            path.move(to: NSPoint(x: cx - vx - vShift, y: cy - vHalfH))
+            path.line(to: NSPoint(x: cx - vx + vShift, y: cy + vHalfH))
 
-            path.move(to: NSPoint(x: cx - hHalfW + 0.35, y: cy + hy))
-            path.line(to: NSPoint(x: cx + hHalfW + 0.35, y: cy + hy))
+            path.move(to: NSPoint(x: cx + vx - vShift, y: cy - vHalfH))
+            path.line(to: NSPoint(x: cx + vx + vShift, y: cy + vHalfH))
 
-            path.move(to: NSPoint(x: cx - hHalfW - 0.35, y: cy - hy))
-            path.line(to: NSPoint(x: cx + hHalfW - 0.35, y: cy - hy))
+            // Wide-spaced horizontal strokes
+            path.move(to: NSPoint(x: cx - hHalfW + hShift, y: cy + hy))
+            path.line(to: NSPoint(x: cx + hHalfW + hShift, y: cy + hy))
+
+            path.move(to: NSPoint(x: cx - hHalfW - hShift, y: cy - hy))
+            path.line(to: NSPoint(x: cx + hHalfW - hShift, y: cy - hy))
 
             path.stroke()
+
+            // Inner skewed rounded square matching the app icon's center jewel
+            if let cgCtx = NSGraphicsContext.current?.cgContext {
+                let halfW: CGFloat = 4.35 / 2.0
+                let halfH: CGFloat = 4.20 / 2.0
+                let topShift = dxPerDy * halfH
+                let cornerR: CGFloat = 0.95
+
+                let topLeft = CGPoint(x: cx - halfW + topShift, y: cy + halfH)
+                let topRight = CGPoint(x: cx + halfW + topShift, y: cy + halfH)
+                let botRight = CGPoint(x: cx + halfW - topShift, y: cy - halfH)
+                let botLeft = CGPoint(x: cx - halfW - topShift, y: cy - halfH)
+
+                let jewelPath = CGMutablePath()
+                jewelPath.move(to: CGPoint(x: (topLeft.x + topRight.x) / 2.0, y: topLeft.y))
+                jewelPath.addArc(tangent1End: topRight, tangent2End: botRight, radius: cornerR)
+                jewelPath.addArc(tangent1End: botRight, tangent2End: botLeft, radius: cornerR)
+                jewelPath.addArc(tangent1End: botLeft, tangent2End: topLeft, radius: cornerR)
+                jewelPath.addArc(tangent1End: topLeft, tangent2End: topRight, radius: cornerR)
+                jewelPath.closeSubpath()
+
+                cgCtx.addPath(jewelPath)
+                cgCtx.fillPath()
+            }
+
             return true
         }
         image.isTemplate = isTemplate
